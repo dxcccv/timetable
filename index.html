@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eX+5KbV+VqjBuIZhod9SaHN60U/FQ1IWCJApAygNsAw=' 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'unsafe-inline'; connect-src 'self' blob: https://registry.npmmirror.com https://cdn.jsdelivr.net https://unpkg.com; img-src 'self' data: blob:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9jy0UkFoc78FZjCQFeEXbCGxAlSw4QUHkkOJ0zGCeMU=' 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'unsafe-inline'; connect-src 'self' blob: https://registry.npmmirror.com https://cdn.jsdelivr.net https://unpkg.com; img-src 'self' data: blob:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="referrer" content="no-referrer">
@@ -1508,10 +1508,20 @@ function openIntake(mode,existing=null,onCommit=null){
     e.preventDefault()
     if(reading)return
     try{
-      const schedule=existing?{...term,courses:[...term.courses]}:check({...term,term:q('#newName').value.trim(),count:+q('#newCount').value,
-        startDate:q('#newStart').value,monday:shift(q('#newStart').value,-weekday(q('#newStart').value))})
-      let added=0,duplicate=0,clash=0
-      for(const [i,el] of rows().entries()){
+      const entries=rows()
+      if(!blank&&!entries.length)throw Error('没有可导入的课程，请重新识别或补录。')
+      // Rebuild a private draft on every submit. A validation error or a
+      // request for confirmation must never add rows to the original term.
+      const schedule={...term,courses:[...term.courses]}
+      if(!existing){
+        const startDate=q('#newStart').value
+        Object.assign(schedule,{term:q('#newName').value.trim(),count:+q('#newCount').value,
+          startDate,monday:shift(startDate,-weekday(startDate))})
+        check(schedule)
+      }
+      const savedCount=schedule.courses.length
+      let added=0,alreadySaved=0,repeated=0,clash=0
+      for(const [i,el] of entries.entries()){
         const value=k=>el.querySelector('[name="'+k+'"]').value.trim()
         const day=+value('weekday')
         let weeks
@@ -1520,16 +1530,26 @@ function openIntake(mode,existing=null,onCommit=null){
         const c={id:'c'+Date.now().toString(36)+i+'_'+Math.random().toString(36).slice(2),name:value('title'),room:value('place'),
           note:'',day:day<0?null:day,from:day<0?null:+value('first'),to:day<0?null:+value('last'),weeks,color:schedule.courses.length%8}
         if(!c.name||c.from>c.to){el.scrollIntoView({block:'center'});throw Error('请检查第 '+(i+1)+' 组的课程名和节次。')}
-        const dup=schedule.courses.some(v=>v.name===c.name&&v.room===c.room&&v.day===c.day&&v.from===c.from&&v.to===c.to&&
+        const match=schedule.courses.findIndex(v=>v.name===c.name&&v.room===c.room&&v.day===c.day&&v.from===c.from&&v.to===c.to&&
           v.weeks.length===weeks.length&&weeks.every(w=>v.weeks.includes(w)))
-        if(dup){duplicate++;continue}
+        if(match!==-1){
+          if(match<savedCount)alreadySaved++
+          else repeated++
+          continue
+        }
         if(conflicts(schedule,c).length)clash++
         schedule.courses.push(c);added++
       }
       check(schedule)
-      if(!blank&&!added)throw Error('本次课程均已存在，无需重复导入。')
-      const review=[clash?clash+' 组有时间冲突':'',duplicate?'跳过 '+duplicate+' 组重复课程':''].filter(Boolean).join('，')
-      if(review&&confirmed!==review){confirmed=review;message(review+'。再次确认将保留 '+added+' 组新增课程。');q('#finishReader').textContent='仍然导入';return}
+      if(!added&&alreadySaved)throw Error('「'+term.term+'」已有这些课程，本次未新增。可在「课程管理」中查看。')
+      const review=[clash?clash+' 组有时间冲突':'',repeated?'本次识别有 '+repeated+' 条重复记录，只保留一份':'',
+        alreadySaved?'跳过当前学期已存在的 '+alreadySaved+' 组课程':''].filter(Boolean).join('。')
+      if(review&&confirmed!==review){
+        confirmed=review
+        message(review+'。请核对后再次确认。')
+        q('#finishReader').textContent=(clash?'仍然导入 ':'确认导入 ')+added+' 组'
+        return
+      }
       keepOffline()
       if(onCommit){if(!onCommit(schedule,added))throw Error('导入未完成，请检查课程。')}
       else{
@@ -1875,7 +1895,7 @@ function render(){
   $('#board').innerHTML=(outside?'<div class="notice">今天在所选学期之外，正在浏览学期内的课表。</div>':'')+
     (view==='week'&&hidden?btn('list',`周末有 ${hidden} 次课程未显示，查看列表`,'cal','pending'):'')+
     body+(monthly?'':pending.map(c=>btn('detail',`第 ${week} 周待补时间 · ${h(c.name)}`,'time','pending',named(c.id))).join(''))
-  $('#foot').innerHTML=`<span>课程表 · 2.1</span><span>北京时间 · ${warning?h(warning):'保存在本机'}</span>`
+  $('#foot').innerHTML=`<span>课程表 · 2.1.1</span><span>北京时间 · ${warning?h(warning):'保存在本机'}</span>`
   $('#foot').classList.toggle('warning',!!warning)
   markTime()
 }
